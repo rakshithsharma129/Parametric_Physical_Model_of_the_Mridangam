@@ -1,0 +1,154 @@
+% =========================================================================
+%  MRIDANGAM SHELL MODEL  —  Step 1: Parameters + Geometry
+%
+%  What this script does:
+%    1. Defines every parameter in one place (single source of truth)
+%    2. Builds the shell radius profile r_profile along the shell axis
+%    3. Derives cross-sectional area A_profile from r_profile
+%    4. Plots both so you can verify the geometry before any simulation
+%
+%  Nothing about sound yet. No waveguide. No time loop.
+%  Rule: never simulate geometry you haven't seen.
+% =========================================================================
+
+clear; clc; close all;
+
+% -------------------------------------------------------------------------
+%  SECTION 1 — Physical dimensions  (all in SI: metres)
+% -------------------------------------------------------------------------
+
+L_shell  = 0.55;      % total shell length  [m]  (~55 cm, typical Mridangam)
+r_left   = 0.085;     % radius at LEFT  end  [m]  (bass face,   ~85 mm)
+r_right  = 0.055;     % radius at RIGHT end  [m]  (treble face, ~55 mm)
+
+
+% Why ?
+%   A Mridangam is a barrel-shaped, two-faced drum. The shell is not a
+%   cylinder — it tapers from a larger opening on the bass (thoppi) side
+%   to a smaller opening on the treble (chandam) side. These numbers
+%   come from standard concert-grade instruments.
+
+% -------------------------------------------------------------------------
+%  SECTION 2 — Spatial grid
+% -------------------------------------------------------------------------
+
+N  = 512;             % number of spatial grid points along the shell axis
+                      % (power of 2 — convenient, not yet mandatory)
+
+% Build the 1-D axis: N evenly spaced points from 0 to L_shell
+x_axis = linspace(0, L_shell, N);   % [m],  length N
+
+dx = x_axis(2) - x_axis(1);         % spatial step  [m]
+                                     % = L_shell / (N-1)
+
+fprintf('Spatial step  dx = %.4f m  (%.2f mm)\n', dx, dx*1000);
+
+% -------------------------------------------------------------------------
+%  SECTION 3 — Radius profile  r_profile(x)  —  barrel taper
+%
+%  The Mridangam shell is NOT a simple taper from one end to the other.
+%  It is a barrel: widest at a point closer to the left (bass) end,
+%  then tapering down on both sides. The belly peak is offset toward
+%  the left so the right (treble) side is longer.
+%
+%  We model this as two linear segments joined at the belly:
+%    Segment 1:  x = 0          → x = x_belly   (left taper, shorter)
+%    Segment 2:  x = x_belly    → x = L_shell    (right taper, longer)
+% -------------------------------------------------------------------------
+
+r_belly   = 0.130;        % radius at the widest point (belly)  [m]
+x_belly   = 0.20;         % position of belly along axis        [m]
+                          % 0.20 of 0.55 m  → belly is in the left third
+                          % right side length = 0.55 - 0.20 = 0.35 m
+
+% Left segment: linear from r_left up to r_belly
+% Right segment: linear from r_belly down to r_right
+
+r_profile = zeros(1, N);
+
+for i = 1:N
+    if x_axis(i) <= x_belly
+        % left segment
+        r_profile(i) = r_left + (r_belly - r_left) * (x_axis(i) / x_belly);
+    else
+        % right segment
+        r_profile(i) = r_belly + (r_right - r_belly) * ...
+                        ((x_axis(i) - x_belly) / (L_shell - x_belly));
+    end
+end
+
+% -------------------------------------------------------------------------
+%  SECTION 4 — Cross-sectional area profile  A_profile(x)
+% -------------------------------------------------------------------------
+
+% The shell is approximately circular in cross-section at every x.
+% Area of a circle: A = pi * r^2
+
+A_profile = pi .* r_profile.^2;     % [m^2],  length N
+
+% This is the quantity that will drive acoustic impedance in Step 2.
+% Z(x) = rho_air * c_air / A(x)  — wider bore → lower impedance.
+% Already computing it here so Step 2 can simply read A_profile.
+
+% -------------------------------------------------------------------------
+%  SECTION 5 — Verification printout
+% -------------------------------------------------------------------------
+
+fprintf('\n--- Geometry summary ---\n');
+fprintf('Shell length          : %.3f m\n',   L_shell);
+fprintf('Grid points  N        : %d\n',        N);
+fprintf('Spatial step dx       : %.4f m\n',    dx);
+fprintf('Radius at x=0 (left)  : %.1f mm\n',  r_profile(1)*1000);
+fprintf('Radius at x=L (right) : %.1f mm\n',  r_profile(N)*1000);
+fprintf('Area   at x=0 (left)  : %.2f cm^2\n', A_profile(1)*1e4);
+fprintf('Area   at x=L (right) : %.2f cm^2\n', A_profile(N)*1e4);
+
+% -------------------------------------------------------------------------
+%  SECTION 6 — Plots
+% -------------------------------------------------------------------------
+
+figure('Name', 'Step 1 — Mridangam Shell Geometry', ...
+       'NumberTitle', 'off', 'Color', 'w');
+
+% --- Plot 1: Radius profile (side view of the bore) ----------------------
+subplot(3,1,1);
+plot(x_axis * 1000, r_profile  * 1000, 'b-',  'LineWidth', 2);
+hold on;
+plot(x_axis * 1000, -r_profile * 1000, 'b-',  'LineWidth', 2);
+fill([x_axis*1000, fliplr(x_axis*1000)], ...
+     [r_profile*1000, -fliplr(r_profile*1000)], ...
+     'b', 'FaceAlpha', 0.10, 'EdgeColor', 'none');
+yline(0, 'k--', 'LineWidth', 0.5);
+xlabel('Position along shell axis  [mm]');
+ylabel('Radius  [mm]');
+title('Bore profile — side cross-section');
+legend('Shell wall', '', 'Interior', 'Location', 'northeast');
+grid on;  axis tight;
+
+% Annotate the two ends
+text(5,            r_profile(1)*1000 + 3, ...
+     sprintf('r = %.0f mm  (bass)', r_profile(1)*1000), ...
+     'FontSize', 9, 'Color', 'b');
+text(L_shell*1000 - 80, r_profile(N)*1000 + 3, ...
+     sprintf('r = %.0f mm  (treble)', r_profile(N)*1000), ...
+     'FontSize', 9, 'Color', 'b');
+
+% --- Plot 2: Area profile -------------------------------------------------
+subplot(3,1,2);
+plot(x_axis * 1000, A_profile * 1e4, 'r-', 'LineWidth', 2);
+xlabel('Position along shell axis  [mm]');
+ylabel('Cross-sectional area  [cm^2]');
+title('Area profile  A(x) = \pi r(x)^2');
+grid on;  axis tight;
+
+% --- Plot 3: Impedance shape (relative, not yet in Pa·s/m^3) -------------
+subplot(3,1,3);
+Z_shape = 1 ./ A_profile;           % proportional to Z(x); no rho/c yet
+Z_shape = Z_shape / Z_shape(1);     % normalise to 1 at x=0 (bass end)
+plot(x_axis * 1000, Z_shape, 'k-', 'LineWidth', 2);
+xlabel('Position along shell axis  [mm]');
+ylabel('Relative impedance  Z(x) / Z(0)');
+title('Impedance taper  (Z \propto 1/A)  —  bass end normalised to 1');
+grid on;  axis tight;
+
+sgtitle('Mridangam shell — Step 1 geometry verification', 'FontSize', 13);
